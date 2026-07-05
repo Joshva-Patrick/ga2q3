@@ -1,12 +1,12 @@
 import os
+import yaml
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
-import yaml
 
 app = FastAPI()
 
-# Allow browser access
+# CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -14,7 +14,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ---------- Defaults ----------
+# -----------------------------
+# Load .env WITHOUT overriding OS variables
+# -----------------------------
+load_dotenv(override=False)
+
+# -----------------------------
+# Defaults
+# -----------------------------
 config = {
     "port": 8000,
     "workers": 1,
@@ -23,16 +30,23 @@ config = {
     "api_key": "default-secret-000",
 }
 
-# ---------- YAML ----------
-with open("config.development.yaml") as f:
-    config.update(yaml.safe_load(f))
+# -----------------------------
+# YAML
+# -----------------------------
+with open("config.development.yaml", "r") as f:
+    yaml_config = yaml.safe_load(f)
+    if yaml_config:
+        config.update(yaml_config)
 
-# ---------- .env ----------
-load_dotenv()
-
+# -----------------------------
+# Environment (.env or OS)
+# OS values automatically win because
+# load_dotenv(override=False) does not
+# overwrite existing OS environment vars.
+# -----------------------------
 env_map = {
     "APP_PORT": "port",
-    "NUM_WORKERS": "workers",   # alias
+    "NUM_WORKERS": "workers",      # alias
     "APP_DEBUG": "debug",
     "APP_LOG_LEVEL": "log_level",
     "APP_API_KEY": "api_key",
@@ -43,22 +57,20 @@ for env_key, cfg_key in env_map.items():
     if value is not None:
         config[cfg_key] = value
 
-# ---------- OS ENV ----------
-# Environment variables already override .env because os.environ
-# contains them after load_dotenv unless overridden by the OS.
-for env_key, cfg_key in env_map.items():
-    if env_key in os.environ:
-        config[cfg_key] = os.environ[env_key]
 
-
-def to_bool(v):
-    if isinstance(v, bool):
-        return v
-    return str(v).lower() in ("true", "1", "yes", "on")
+def to_bool(value):
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in (
+        "true",
+        "1",
+        "yes",
+        "on",
+    )
 
 
 @app.get("/effective-config")
-def effective_config(set: list[str] | None = Query(default=[])):
+def effective_config(set: list[str] = Query(default=[])):
     result = config.copy()
 
     # CLI overrides
@@ -74,7 +86,7 @@ def effective_config(set: list[str] | None = Query(default=[])):
     result["debug"] = to_bool(result["debug"])
     result["log_level"] = str(result["log_level"])
 
-    # Never expose the secret
+    # Mask secret
     result["api_key"] = "****"
 
     return result
